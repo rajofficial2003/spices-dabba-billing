@@ -240,6 +240,16 @@ export default function InvoiceModal({ order, onClose }) {
     ? Math.round(baseSubtotal - baseDiscount + shippingCharges)
     : (Number(order.grandTotal) > 0 ? Math.round(Number(order.grandTotal)) : 0);
 
+  const roundedFinalGrandTotal = Math.round(finalGrandTotal);
+  const invPaid = Number(
+    order.paidAmount !== undefined
+      ? order.paidAmount
+      : ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? 0 : roundedFinalGrandTotal)
+  ) || 0;
+  const invCredit = order.paidAmount !== undefined
+    ? Math.max(0, roundedFinalGrandTotal - invPaid)
+    : (Number(order.balanceAmount ?? order.creditAmount ?? ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? roundedFinalGrandTotal : 0)) || 0);
+
   const taxableSubtotalVal = order.taxableSubtotal !== undefined
     ? Number(order.taxableSubtotal)
     : (order.taxableAmount !== undefined
@@ -360,8 +370,6 @@ export default function InvoiceModal({ order, onClose }) {
     msg += `Discount: ${Number(order.discount) > 0 ? `-₹${Number(order.discount).toFixed(2)}` : "₹0.00"}\n`;
     msg += `Shipping Charges: ₹${shippingCharges.toFixed(2)}\n`;
     msg += `*TOTAL PAYABLE: ₹${Math.round(finalGrandTotal)}*\n`;
-    const invCredit = Number(order.balanceAmount ?? order.creditAmount ?? ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? finalGrandTotal : 0)) || 0;
-    const invPaid = Number(order.paidAmount ?? ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? 0 : finalGrandTotal)) || 0;
     if (invCredit > 0) {
       msg += `Amount Paid: ₹${invPaid.toFixed(2)}\n`;
       msg += `*Credit Balance Due: ₹${invCredit.toFixed(2)}*\n`;
@@ -875,15 +883,15 @@ export default function InvoiceModal({ order, onClose }) {
               </div>
 
               {/* Show Paid Amount & Balance / Credit Due if partial or credit */}
-              {((order.balanceAmount !== undefined && order.balanceAmount > 0) || (order.creditAmount !== undefined && order.creditAmount > 0) || order.paymentStatus === "pending" || order.paymentStatus === "credit" || order.paymentStatus === "partial") && (
+              {(invCredit > 0 || order.paymentStatus === "pending" || order.paymentStatus === "credit" || order.paymentStatus === "partial") && (
                 <div style={{ marginTop: "4px", padding: "4px 0", borderBottom: "1px dashed #E4E4E7", fontSize: "0.85rem" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", padding: "2px 0", color: "#166534", fontWeight: 700 }}>
                     <span>Amount Paid:</span>
-                    <span>₹{Number(order.paidAmount !== undefined ? order.paidAmount : (order.paymentStatus === "pending" || order.paymentStatus === "credit" ? 0 : Math.round(finalGrandTotal))).toFixed(2)}</span>
+                    <span>₹{invPaid.toFixed(2)}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", padding: "2px 0", color: "#DC2626", fontWeight: 900, fontSize: "0.92rem" }}>
                     <span>Credit Balance Due:</span>
-                    <span>₹{Number(order.balanceAmount !== undefined ? order.balanceAmount : (order.creditAmount !== undefined ? order.creditAmount : Math.round(finalGrandTotal))).toFixed(2)}</span>
+                    <span>₹{invCredit.toFixed(2)}</span>
                   </div>
                 </div>
               )}

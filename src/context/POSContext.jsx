@@ -1735,11 +1735,37 @@ export function POSProvider({ children }) {
     const shippingCharges = Number(shippingData.shippingCharges) || 0;
     const shippingNotes = (shippingData.shippingNotes || "").trim();
 
-    // Check existing order to update grandTotal
+    // Check existing order to update grandTotal and credit balance
     const existingOrder = orders.find(o => o.id === orderId);
     let newGrandTotal = existingOrder?.grandTotal;
     if (existingOrder && existingOrder.subtotal !== undefined) {
       newGrandTotal = Math.round((Number(existingOrder.subtotal || 0) - Number(existingOrder.discount || 0) + shippingCharges) * 100) / 100;
+    } else if (existingOrder) {
+      const oldShipping = Number(existingOrder.shippingCharges ?? existingOrder.shippingCharge ?? existingOrder.shippingDetails?.shippingCharges ?? 0) || 0;
+      newGrandTotal = Math.round(((Number(existingOrder.grandTotal) || 0) - oldShipping + shippingCharges) * 100) / 100;
+    }
+
+    const roundedNewTotal = Math.round(Number(newGrandTotal) || 0);
+    const oldRoundedTotal = Math.round(Number(existingOrder?.grandTotal) || 0);
+    const oldBalance = Number(
+      existingOrder?.balanceAmount ??
+      existingOrder?.creditAmount ??
+      ((existingOrder?.paymentStatus === "pending" || existingOrder?.paymentStatus === "credit") ? oldRoundedTotal : 0)
+    ) || 0;
+    const oldPaid = existingOrder?.paidAmount !== undefined
+      ? Math.max(0, Number(existingOrder.paidAmount) || 0)
+      : Math.max(0, oldRoundedTotal - oldBalance);
+
+    const newBalance = Math.max(0, roundedNewTotal - oldPaid);
+    let newPaymentStatus = existingOrder?.paymentStatus || "paid";
+    if (newBalance === 0) {
+      newPaymentStatus = "paid";
+    } else if (oldPaid > 0) {
+      newPaymentStatus = "partial";
+    } else if (existingOrder?.paymentStatus === "credit") {
+      newPaymentStatus = "credit";
+    } else {
+      newPaymentStatus = "pending";
     }
 
     const updatedFields = {
@@ -1749,6 +1775,10 @@ export function POSProvider({ children }) {
       shippingCharges,
       shippingCharge: shippingCharges,
       grandTotal: newGrandTotal !== undefined ? newGrandTotal : existingOrder?.grandTotal,
+      paidAmount: oldPaid,
+      balanceAmount: newBalance,
+      creditAmount: newBalance,
+      paymentStatus: newPaymentStatus,
       shippingNotes,
       shippingDetails: {
         courierCompany,
@@ -1765,6 +1795,20 @@ export function POSProvider({ children }) {
         ...updatedFields,
         updatedAt: serverTimestamp()
       });
+
+      const balanceDelta = newBalance - oldBalance;
+      if (existingOrder?.customer?.id && balanceDelta !== 0) {
+        const custId = existingOrder.customer.id;
+        const currentCust = customers.find(c => c.id === custId);
+        if (currentCust) {
+          const nextCustBalance = Math.max(0, (Number(currentCust.outstandingBalance) || 0) + balanceDelta);
+          await updateDoc(doc(db, "billing_customers", custId), {
+            outstandingBalance: nextCustBalance
+          });
+          setCustomers(prev => prev.map(c => c.id === custId ? { ...c, outstandingBalance: nextCustBalance } : c));
+          setSelectedCustomer(prev => prev && prev.id === custId ? { ...prev, outstandingBalance: nextCustBalance } : prev);
+        }
+      }
     } catch (e) {
       console.warn("Order shipping update note:", e.message);
     }

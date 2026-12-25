@@ -207,7 +207,16 @@ export default function DraftsAndOrders({ onResumeDraft, onViewInvoice }) {
   };
 
   const getOrderCreditBalance = (order) => {
-    return Number(order.balanceAmount ?? order.creditAmount ?? ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? order.grandTotal : 0)) || 0;
+    const shipping = Number(order.shippingCharges ?? order.shippingCharge ?? order.shippingDetails?.shippingCharges ?? 0) || 0;
+    const baseSubtotal = Number(order.subtotal || 0);
+    const baseDiscount = Number(order.discount || 0);
+    const effectiveGrandTotal = baseSubtotal > 0
+      ? Math.round(baseSubtotal - baseDiscount + shipping)
+      : Math.round(Number(order.grandTotal) || 0);
+    if (order.paidAmount !== undefined) {
+      return Math.max(0, effectiveGrandTotal - (Number(order.paidAmount) || 0));
+    }
+    return Number(order.balanceAmount ?? order.creditAmount ?? ((order.paymentStatus === "pending" || order.paymentStatus === "credit") ? effectiveGrandTotal : 0)) || 0;
   };
 
   const handleOpenPaymentModal = (order) => {
